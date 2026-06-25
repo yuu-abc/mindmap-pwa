@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#2D3561">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="application-name" content="マインドマップ">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="マインドマップ">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png">
+  <title>マインドマップ (PNG保存版)</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box; margin: 0; padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+    :root {
+      --hh: 56px;
+      --navy: #2D3561;
+      --indigo: #4B6BFB;
+      --canvas: #ECEEF6;
+      --white: #fff;
+      --g100: #F5F7FB; --g200: #E8ECF2;
+      --g400: #8A96A8; --g600: #5A6478;
+    }
+    html, body {
+      width: 100%; height: 100%; min-height: 100%; overflow: hidden;
+      background: var(--canvas);
+      font-family: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Segoe UI', sans-serif;
+      overscroll-behavior: none;
+    }
+    @supports (height: 100dvh) {
+      html, body { height: 100dvh; }
+    }
+    body {
+      position: fixed; inset: 0;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+    button, input {
+      font: inherit;
+    }
+    button {
+      touch-action: manipulation;
+    }
+
+    /* ─── Header ─── */
+    #hdr {
+      position: fixed; top: 0; left: 0; right: 0;
+      height: calc(var(--hh) + env(safe-area-inset-top));
+      background: var(--white); border-bottom: 1.5px solid var(--navy);
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 8px;
+      padding: env(safe-area-inset-top) 10px 0; z-index: 300;
+    }
+    .h-ttl { font-size: 14px; font-weight: 700; color: var(--navy); white-space: nowrap; flex: 0 0 auto; }
+    .h-row { display: flex; flex: 1 1 auto; justify-content: flex-end; min-width: 0; gap: 6px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .h-row::-webkit-scrollbar { display: none; }
+    .hb {
+      height: 40px; min-width: 40px; padding: 0 10px;
+      border: 1px solid var(--g200); border-radius: 8px;
+      background: var(--white); font-size: 14px; color: var(--g600);
+      display: flex; align-items: center; justify-content: center;
+      cursor: pointer; user-select: none; font-family: inherit; font-weight: 600;
+      white-space: nowrap;
+    }
+    .hb.sm { font-size: 12px; }
+    .hb:active { background: var(--g100); }
+
+    /* ─── Stage ─── */
+    #stage {
+      position: fixed; top: calc(var(--hh) + env(safe-area-inset-top)); left: 0; right: 0; bottom: 0;
+      overflow: hidden; touch-action: none; cursor: grab;
+    }
+    #stage:active { cursor: grabbing; }
+
+    /* ─── Map (pan/zoom target) ─── */
+    #map {
+      position: absolute; top: 0; left: 0;
+      width: 0; height: 0;
+      transform-origin: 0 0;
+      will-change: transform;
+    }
+
+    /* ─── SVG lines ─── */
+    #svg {
+      position: absolute; top: 0; left: 0;
+      width: 0; height: 0; overflow: visible;
+      pointer-events: none;
+    }
+
+    /* ─── Nodes ─── */
+    .nd {
+      position: absolute; left: 0; top: 0;
+      padding: 8px 12px; border-radius: 20px;
+      border: 2px solid transparent;
+      font-size: 12px; font-weight: 600; color: var(--navy);
+      text-align: center; min-width: 56px; max-width: 104px;
+      word-break: break-word; line-height: 1.35;
+      cursor: pointer; user-select: none; -webkit-user-select: none;
+      touch-action: manipulation;
+      transition: box-shadow .18s;
+    }
+    .nd.root {
+      font-size: 14px; font-weight: 700;
+      padding: 12px 20px; min-width: 86px; max-width: 136px;
+      border-radius: 24px;
+      background: var(--navy) !important;
+      color: #fff !important;
+      border-color: var(--navy) !important;
+    }
+    .nd.sel {
+      box-shadow: 0 0 0 3.5px var(--indigo), 0 4px 20px rgba(75,107,251,.3);
+    }
+
+    /* ─── Hint ─── */
+    #hint {
+      position: absolute; left: 0; top: 0;
+      transform: translate(-50%, 38px);
+      font-size: 11px; color: var(--g400);
+      white-space: nowrap; pointer-events: none;
+      animation: blink 2s ease-in-out infinite;
+    }
+    @keyframes blink { 0%,100%{opacity:.6} 50%{opacity:1} }
+
+    /* ─── Action bar ─── */
+    #ab {
+      position: fixed; bottom: 0; left: 0; right: 0;
+      background: var(--white);
+      border-top: 1px solid var(--g200);
+      padding: 10px 14px;
+      padding-bottom: calc(10px + env(safe-area-inset-bottom));
+      display: flex; gap: 8px;
+      transform: translateY(110%);
+      transition: transform .28s cubic-bezier(.32,1.18,.5,1);
+      z-index: 200;
+    }
+    #ab.on { transform: translateY(0); }
+    .abb {
+      flex: 1; min-height: 48px; padding: 13px 6px;
+      border-radius: 10px; border: none;
+      font-size: 14px; font-weight: 700;
+      cursor: pointer; font-family: inherit;
+    }
+    .abb.add { background: var(--indigo); color: #fff; }
+    .abb.add:active { background: #3a5be0; }
+    .abb.edt { background: var(--g100); color: var(--navy); border: 1px solid var(--g200); }
+    .abb.edt:active { background: var(--g200); }
+    .abb.del { background: #FEF2F2; color: #DC2626; }
+    .abb.del:active { background: #FEE2E2; }
+    .abb.cls { background: var(--g100); color: var(--g600); flex: 0 0 42px; border: 1px solid var(--g200); }
+    .abb.cls:active { background: var(--g200); }
+
+    /* ─── Sheet overlay ─── */
+    #sov {
+      display: none; position: fixed; inset: 0;
+      background: rgba(10,20,40,.42); z-index: 500;
+      align-items: flex-end;
+    }
+    #sov.on { display: flex; }
+    #sh {
+      width: 100%; background: var(--white);
+      border-radius: 20px 20px 0 0;
+      padding: 0 20px calc(20px + env(safe-area-inset-bottom));
+      box-shadow: 0 -8px 40px rgba(10,20,40,.15);
+      animation: sup .25s cubic-bezier(.32,1.18,.5,1);
+      max-height: calc(100dvh - env(safe-area-inset-top) - 16px);
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    @keyframes sup { from { transform: translateY(100%); } to { transform: translateY(0); } }
+    .s-hdl {
+      width: 36px; height: 4px;
+      background: var(--g200); border-radius: 2px;
+      margin: 12px auto 18px;
+    }
+    .s-ttl {
+      font-size: 11px; font-weight: 700;
+      color: var(--g400); letter-spacing: .08em;
+      text-transform: uppercase; margin-bottom: 10px;
+    }
+    #inp {
+      width: 100%; border: 1.5px solid var(--g200);
+      border-radius: 10px; padding: 12px 14px;
+      font-size: 16px;
+      color: var(--navy); outline: none;
+      font-family: inherit; -webkit-appearance: none;
+      margin-bottom: 14px;
+    }
+    #inp:focus { border-color: var(--indigo); box-shadow: 0 0 0 3px rgba(75,107,251,.1); }
+    .s-row { display: flex; gap: 10px; }
+    .s-ok {
+      flex: 1; padding: 14px;
+      background: var(--indigo); color: #fff;
+      border: none; border-radius: 12px;
+      font-size: 15px; font-weight: 700; cursor: pointer;
+    }
+    .s-ok:active { background: #3a5be0; }
+    .s-ng {
+      padding: 14px 18px;
+      background: var(--g100); color: var(--g600);
+      border: none; border-radius: 12px;
+      font-size: 15px; font-weight: 600; cursor: pointer;
+    }
+    .s-ng:active { background: var(--g200); }
+
+    @media (max-width: 520px) {
+      #hdr { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+      .h-ttl { font-size: 13px; }
+      .hb { height: 44px; min-width: 44px; padding: 0 10px; font-size: 15px; }
+      .hb.sm { font-size: 12px; }
+      .nd {
+        min-width: 64px; max-width: 132px;
+        padding: 9px 13px; font-size: 13px;
+      }
+      .nd.root {
+        min-width: 96px; max-width: 160px;
+        padding: 13px 20px; font-size: 15px;
+      }
+      #ab {
+        gap: 8px;
+        padding-left: max(10px, env(safe-area-inset-left));
+        padding-right: max(10px, env(safe-area-inset-right));
+      }
+      .abb.cls { flex-basis: 48px; }
+      #sh {
+        padding-left: max(18px, env(safe-area-inset-left));
+        padding-right: max(18px, env(safe-area-inset-right));
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <div id="hdr">
+    <span class="h-ttl">🧠 マップ</span>
+    <div class="h-row">
+      <button class="hb" id="bZO" title="縮小">－</button>
+      <button class="hb" id="bZI" title="拡大">＋</button>
+      <button class="hb sm" id="bCtr" title="中心に戻る">中心</button>
+      <button class="hb sm" id="bExp" title="PNG画像として保存">画像保存</button>
+      <button class="hb sm" id="bRst" title="リセット">リセット</button>
+    </div>
+  </div>
+
+  <div id="stage">
+    <div id="map">
+      <svg id="svg"></svg>
+      <div id="hint">ノードをタップしてアイデアを追加</div>
+    </div>
+  </div>
+
+  <div id="ab">
+    <button class="abb add" id="bAdd">＋ 子を追加</button>
+    <button class="abb edt" id="bEdt">✎ 編集</button>
+    <button class="abb del" id="bDel">削除</button>
+    <button class="abb cls" id="bCls">✕</button>
+  </div>
+
+  <div id="sov">
+    <div id="sh">
+      <div class="s-hdl"></div>
+      <div class="s-ttl" id="sttl">ノードを追加</div>
+      <input id="inp" type="text" placeholder="アイデアを入力…" enterkeyhint="done" autocomplete="off" />
+      <div class="s-row">
+        <button class="s-ok" id="bOk">決定</button>
+        <button class="s-ng" id="bNg">キャンセル</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* ═══════════════════════════════════════════════
+   Config
+═══════════════════════════════════════════════ */
+const R1 = 158;
+const R2 = 122;
+const MIN_S = 0.2, MAX_S = 4;
+
+const COLS = [
+  { bg: '#FFE5E8', bd: '#E0566A' },
+  { bg: '#FFF0DC', bd: '#E08C2A' },
+  { bg: '#E5F6EC', bd: '#3AAE6E' },
+  { bg: '#E5ECFF', bd: '#4B6BFB' },
+  { bg: '#F3EAFF', bd: '#905DD6' },
+  { bg: '#FFFAE4', bd: '#C89D15' },
+];
+
+/* ═══════════════════════════════════════════════
+   State
+═══════════════════════════════════════════════ */
+let tree, nmap = {}, nid = 1;
+let sel = null, mode = null;
+let px = 0, py = 0, sc = 1;
+
+let t1x = 0, t1y = 0, px0 = 0, py0 = 0, panning = false;
+let pdist = 0, psc = 1, ppx = 0, ppy = 0;
+let onNode = false;
+let tc = 0;
+
+let mdown = false, mx0 = 0, my0 = 0;
+
+/* ═══════════════════════════════════════════════
+   DOM refs
+═══════════════════════════════════════════════ */
+const stage = document.getElementById('stage');
+const mapEl  = document.getElementById('map');
+const svgEl  = document.getElementById('svg');
+const hint   = document.getElementById('hint');
+const ab     = document.getElementById('ab');
+const sov    = document.getElementById('sov');
+const sh     = document.getElementById('sh');
+const inp    = document.getElementById('inp');
+const dmap   = {};
+
+function headerHeight() {
+  return document.getElementById('hdr').offsetHeight || 56;
+}
+
+function centerY() {
+  const hh = headerHeight();
+  return hh + (window.innerHeight - hh) / 2;
+}
+
+/* ═══════════════════════════════════════════════
+   Bootstrap
+═══════════════════════════════════════════════ */
+function init() {
+  px = window.innerWidth / 2;
+  py = centerY();
+  loadData();
+  render();
+  applyXform();
+  setupEvents();
+}
+
+/* ═══════════════════════════════════════════════
+   Data
+═══════════════════════════════════════════════ */
+const KEY = 'mindmap_v1';
+
+function loadData() {
+  try {
+    const d = JSON.parse(localStorage.getItem(KEY) || '{}');
+    if (d.tree) {
+      tree = d.tree;
+      nid  = d.nid || 1;
+      rebuildMap(tree);
+      doLayout(tree);
+      return;
+    }
+  } catch (e) {}
+  freshTree();
+}
+
+function freshTree() {
+  tree = { id: 'root', text: 'メインテーマ', ch: [], ci: -1, x: 0, y: 0 };
+  Object.keys(nmap).forEach(k => delete nmap[k]);
+  nmap = { root: tree };
+  nid = 1;
+}
+
+function rebuildMap(n) { nmap[n.id] = n; n.ch.forEach(rebuildMap); }
+
+function persist() {
+  const strip = n => ({ id: n.id, text: n.text, ci: n.ci, ch: n.ch.map(strip) });
+  localStorage.setItem(KEY, JSON.stringify({ tree: strip(tree), nid }));
+}
+
+/* ═══════════════════════════════════════════════
+   Layout
+═══════════════════════════════════════════════ */
+function doLayout(n) {
+  n.x = n.x || 0;
+  n.y = n.y || 0;
+  placeChildren(n, 0, true);
+}
+
+function placeChildren(n, awayAng, isRoot) {
+  const c = n.ch.length;
+  if (!c) return;
+  const R = isRoot ? R1 : R2;
+
+  n.ch.forEach((ch, i) => {
+    let a;
+    if (isRoot) {
+      a = (Math.PI * 2 * i / c) - Math.PI / 2;
+    } else if (c === 1) {
+      a = awayAng;
+    } else {
+      const spread = Math.min(Math.PI * 1.1, Math.PI * 0.5 * Math.sqrt(c));
+      a = awayAng - spread / 2 + spread * i / (c - 1);
+    }
+    ch.x = n.x + Math.cos(a) * R;
+    ch.y = n.y + Math.sin(a) * R;
+    placeChildren(ch, a, false);
+  });
+}
+
+/* ═══════════════════════════════════════════════
+   Render
+═══════════════════════════════════════════════ */
+function render() {
+  const seen = new Set();
+  renderNode(tree, seen);
+
+  Object.keys(dmap).forEach(id => {
+    if (!seen.has(id)) { dmap[id].remove(); delete dmap[id]; }
+  });
+
+  renderLines();
+  hint.style.display = tree.ch.length ? 'none' : 'block';
+}
+
+function renderNode(n, seen) {
+  seen.add(n.id);
+
+  let d = dmap[n.id];
+  if (!d) {
+    d = document.createElement('div');
+    d.className = 'nd';
+    d.dataset.id = n.id;
+    mapEl.appendChild(d);
+    dmap[n.id] = d;
+    d.addEventListener('click', () => selectNode(n.id));
+  }
+
+  d.textContent = n.text;
+
+  if (n.id === 'root') {
+    d.classList.add('root');
+    d.style.background = d.style.borderColor = d.style.color = '';
+  } else {
+    d.classList.remove('root');
+    const c = COLS[n.ci % COLS.length];
+    d.style.background   = c.bg;
+    d.style.borderColor  = c.bd;
+    d.style.color        = '';
+  }
+
+  d.classList.toggle('sel', n.id === sel);
+  d.style.transform = `translate(calc(${n.x}px - 50%), calc(${n.y}px - 50%))`;
+
+  n.ch.forEach(c => renderNode(c, seen));
+}
+
+function renderLines() {
+  let paths = '';
+  const walk = n => {
+    n.ch.forEach(ch => {
+      const col = COLS[ch.ci % COLS.length].bd;
+      const mx = (n.x + ch.x) / 2;
+      const my = (n.y + ch.y) / 2;
+      paths += `<path d="M${n.x},${n.y} Q${mx},${my} ${ch.x},${ch.y}" `
+             + `stroke="${col}" stroke-width="2.5" fill="none" stroke-linecap="round" opacity=".65"/>`;
+      walk(ch);
+    });
+  };
+  walk(tree);
+  svgEl.innerHTML = paths;
+}
+
+/* ═══════════════════════════════════════════════
+   Transform
+═══════════════════════════════════════════════ */
+function applyXform() {
+  mapEl.style.transform = `translate(${px}px, ${py}px) scale(${sc})`;
+}
+
+function goCenter() {
+  px = window.innerWidth / 2;
+  py = centerY();
+  sc = 1;
+  applyXform();
+}
+
+function zoomAt(sx, sy, ratio) {
+  const ns = Math.min(MAX_S, Math.max(MIN_S, sc * ratio));
+  const r  = ns / sc;
+  px = sx - (sx - px) * r;
+  py = sy - (sy - py) * r;
+  sc = ns;
+  applyXform();
+}
+
+/* ═══════════════════════════════════════════════
+   Event setup
+═══════════════════════════════════════════════ */
+function setupEvents() {
+  stage.addEventListener('touchstart', onTStart, { passive: false });
+  stage.addEventListener('touchmove',  onTMove,  { passive: false });
+  stage.addEventListener('touchend',   onTEnd,   { passive: false });
+
+  stage.addEventListener('mousedown', onMDown);
+  stage.addEventListener('mousemove', onMMove);
+  stage.addEventListener('mouseup',   onMUp);
+  stage.addEventListener('wheel', e => {
+    e.preventDefault();
+    zoomAt(e.clientX, e.clientY, e.deltaY < 0 ? 1.12 : 0.89);
+  }, { passive: false });
+
+  const zoomCenter = () => ({ x: window.innerWidth / 2, y: centerY() });
+  document.getElementById('bZI').onclick = () => {
+    const c = zoomCenter();
+    zoomAt(c.x, c.y, 1.25);
+  };
+  document.getElementById('bZO').onclick = () => {
+    const c = zoomCenter();
+    zoomAt(c.x, c.y, 0.80);
+  };
+  document.getElementById('bCtr').onclick = goCenter;
+  document.getElementById('bRst').onclick = doReset;
+
+  // PNG Export Button
+  document.getElementById('bExp').onclick = doExportPNG;
+
+  document.getElementById('bAdd').onclick = startAdd;
+  document.getElementById('bEdt').onclick = startEdit;
+  document.getElementById('bDel').onclick = doDelete;
+  document.getElementById('bCls').onclick = deselect;
+
+  document.getElementById('bOk').onclick = confirmInput;
+  document.getElementById('bNg').onclick = closeSheet;
+  inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); confirmInput(); } });
+  sov.addEventListener('click', e => { if (e.target === sov) closeSheet(); });
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => {
+      const off = window.innerHeight - window.visualViewport.height;
+      sh.style.transform = off > 50 ? `translateY(-${off}px)` : '';
+    });
+  }
+
+  let lastW = window.innerWidth;
+  let lastH = window.innerHeight;
+  window.addEventListener('resize', () => {
+    px += (window.innerWidth - lastW) / 2;
+    py += (window.innerHeight - lastH) / 2;
+    lastW = window.innerWidth;
+    lastH = window.innerHeight;
+    applyXform();
+  });
+}
+
+/* ═══════════════════════════════════════════════
+   Touch / Mouse handlers
+═══════════════════════════════════════════════ */
+function onTStart(e) {
+  tc = e.touches.length;
+  onNode = !!(e.target && e.target.closest && e.target.closest('.nd'));
+  if (tc === 1) {
+    t1x = e.touches[0].clientX; t1y = e.touches[0].clientY;
+    px0 = px; py0 = py; panning = false;
+  } else if (tc === 2) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    pdist = Math.sqrt(dx * dx + dy * dy);
+    psc = sc; ppx = px; ppy = py; panning = true;
+  }
+}
+function onTMove(e) {
+  e.preventDefault();
+  tc = e.touches.length;
+  if (tc === 1) {
+    const dx = e.touches[0].clientX - t1x; const dy = e.touches[0].clientY - t1y;
+    if (Math.abs(dx) > 4 || Math.abs(dy) > 4) { panning = true; px = px0 + dx; py = py0 + dy; applyXform(); }
+  } else if (tc === 2) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    const mx = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+    const my = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+    const ns = Math.min(MAX_S, Math.max(MIN_S, psc * dist / pdist));
+    const r  = ns / psc;
+    px = mx - (mx - ppx) * r; py = my - (my - ppy) * r; sc = ns; applyXform();
+  }
+}
+function onTEnd(e) { if (!panning && !onNode) deselect(); tc = e.touches.length; panning = false; onNode = false; }
+function onMDown(e) { if (e.button !== 0) return; mdown = true; mx0 = e.clientX; my0 = e.clientY; px0 = px; py0 = py; panning = false; onNode = !!(e.target && e.target.closest('.nd')); }
+function onMMove(e) { if (!mdown) return; const dx = e.clientX - mx0; const dy = e.clientY - my0; if (Math.abs(dx) > 3 || Math.abs(dy) > 3) { panning = true; px = px0 + dx; py = py0 + dy; applyXform(); } }
+function onMUp() { if (!panning && !onNode) deselect(); mdown = false; onNode = false; }
+
+/* ═══════════════════════════════════════════════
+   Selection
+═══════════════════════════════════════════════ */
+function selectNode(id) {
+  sel = id; render();
+  ab.classList.add('on');
+  document.getElementById('bDel').style.display = id === 'root' ? 'none' : '';
+}
+function deselect() { sel = null; render(); ab.classList.remove('on'); }
+
+/* ═══════════════════════════════════════════════
+   CRUD & PNG Export
+═══════════════════════════════════════════════ */
+function startAdd() { if (!sel) return; mode = 'add'; document.getElementById('sttl').textContent = '子ノードを追加'; inp.value = ''; openSheet(); }
+function startEdit() { if (!sel) return; mode = 'edit'; document.getElementById('sttl').textContent = 'テキストを編集'; inp.value = nmap[sel].text; openSheet(); }
+function doDelete() {
+  if (!sel || sel === 'root') return;
+  const removeFrom = parent => {
+    const i = parent.ch.findIndex(c => c.id === sel);
+    if (i !== -1) { const cleanUp = n => { delete nmap[n.id]; n.ch.forEach(cleanUp); }; cleanUp(parent.ch[i]); parent.ch.splice(i, 1); return true; }
+    return parent.ch.some(removeFrom);
+  };
+  removeFrom(tree); doLayout(tree); persist(); deselect(); render();
+}
+function doReset() {
+  if (!confirm('マップを完全に初期化しますか？')) return;
+  Object.values(dmap).forEach(d => d.remove()); Object.keys(dmap).forEach(k => delete dmap[k]);
+  freshTree(); doLayout(tree); persist(); deselect(); render(); goCenter();
+}
+
+// ─── Canvasを使用した高精度PNGエクスポート機能 ───
+function doExportPNG() {
+  const tempCanvas = document.createElement('canvas');
+  const tempCtx = tempCanvas.getContext('2d');
+  
+  // テキストの折り返しとノードの正確なサイズを計算する関数
+  function getNodeGeom(n) {
+    const isRoot = n.id === 'root';
+    tempCtx.font = isRoot ? '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' : '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    
+    const maxWidth = isRoot ? 110 : 80;
+    let lines = [];
+    let currentLine = '';
+    
+    for (let char of n.text) {
+      let testLine = currentLine + char;
+      if (tempCtx.measureText(testLine).width > maxWidth && currentLine !== '') {
+        lines.push(currentLine); currentLine = char;
+      } else {
+        currentLine = testLine;
+      }
+    }
+    if (currentLine) lines.push(currentLine);
+    
+    let maxTextW = 0;
+    lines.forEach(l => { maxTextW = Math.max(maxTextW, tempCtx.measureText(l).width); });
+    
+    const padX = isRoot ? 20 : 12;
+    const padY = isRoot ? 12 : 8;
+    const w = Math.max(isRoot ? 86 : 56, maxTextW + padX * 2);
+    const h = (lines.length * (isRoot ? 14 : 12) * 1.35) + padY * 2;
+    return { w, h, lines };
+  }
+
+  // 全ノードの位置からマインドマップ全体の外形サイズ(境界ボックス)を計算
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const geoms = {};
+  
+  function measure(n) {
+    const g = getNodeGeom(n);
+    geoms[n.id] = g;
+    if (n.x - g.w/2 < minX) minX = n.x - g.w/2;
+    if (n.x + g.w/2 > maxX) maxX = n.x + g.w/2;
+    if (n.y - g.h/2 < minY) minY = n.y - g.h/2;
+    if (n.y + g.h/2 > maxY) maxY = n.y + g.h/2;
+    n.ch.forEach(measure);
+  }
+  measure(tree);
+  
+  // 画像の余白設定
+  const pad = 40;
+  const canvasW = (maxX - minX) + pad * 2;
+  const canvasH = (maxY - minY) + pad * 2;
+  
+  const canvas = document.createElement('canvas');
+  canvas.width = canvasW; canvas.height = canvasH;
+  const ctx = canvas.getContext('2d');
+  
+  // 背景塗りつぶし
+  ctx.fillStyle = '#ECEEF6';
+  ctx.fillRect(0, 0, canvasW, canvasH);
+  
+  // マップの描画位置を原点に並行移動
+  ctx.translate(-minX + pad, -minY + pad);
+  
+  // 1. 線の描画
+  function drawLines(n) {
+    n.ch.forEach(ch => {
+      const col = COLS[ch.ci % COLS.length].bd;
+      const mx = (n.x + ch.x) / 2; const my = (n.y + ch.y) / 2;
+      ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.globalAlpha = 0.65;
+      ctx.beginPath(); ctx.moveTo(n.x, n.y); ctx.quadraticCurveTo(mx, my, ch.x, ch.y); ctx.stroke();
+      drawLines(ch);
+    });
+  }
+  drawLines(tree);
+  ctx.globalAlpha = 1.0;
+
+  // 2. ノードの描画
+  function drawNodes(n) {
+    const isRoot = n.id === 'root';
+    const g = geoms[n.id];
+    const x = n.x - g.w / 2; const y = n.y - g.h / 2;
+    const r = isRoot ? 24 : 19;
+    
+    ctx.beginPath();
+    if (ctx.roundRect) { ctx.roundRect(x, y, g.w, g.h, r); } else { ctx.rect(x, y, g.w, g.h); }
+    
+    if (isRoot) {
+      ctx.fillStyle = '#2D3561'; ctx.fill();
+    } else {
+      const col = COLS[n.ci % COLS.length];
+      ctx.fillStyle = col.bg; ctx.strokeStyle = col.bd; ctx.lineWidth = 2; ctx.fill(); ctx.stroke();
+    }
+    
+    // テキスト描画
+    ctx.fillStyle = isRoot ? '#ffffff' : '#2D3561';
+    ctx.font = isRoot ? '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' : '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    
+    const fH = isRoot ? 14 : 12;
+    const lH = fH * 1.35;
+    let startY = n.y - ((g.lines.length - 1) * lH) / 2;
+    
+    g.lines.forEach(line => { ctx.fillText(line, n.x, startY); startY += lH; });
+    n.ch.forEach(drawNodes);
+  }
+  drawNodes(tree);
+  
+  // PNGとしてダウンロード
+  const url = canvas.toDataURL('image/png');
+  const a = document.createElement('a');
+  const today = new Date().toISOString().slice(0, 10);
+  a.href = url;
+  a.download = `mindmap_${today}.png`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+function confirmInput() {
+  const text = inp.value.trim();
+  if (!text) { inp.style.borderColor = '#E0566A'; setTimeout(() => inp.style.borderColor = '', 1500); inp.focus(); return; }
+
+  if (mode === 'add') {
+    const par = nmap[sel];
+    const ci  = sel === 'root' ? tree.ch.length % COLS.length : par.ci;
+    const node = { id: `n${nid++}`, text, ch: [], ci, x: par.x, y: par.y };
+    par.ch.push(node); nmap[node.id] = node;
+    doLayout(tree); persist(); closeSheet(); render(); selectNode(node.id);
+  } else if (mode === 'edit') {
+    nmap[sel].text = text; persist(); closeSheet(); render();
+  }
+}
+
+/* ═══════════════════════════════════════════════
+   Sheet
+═══════════════════════════════════════════════ */
+function openSheet() { sov.classList.add('on'); setTimeout(() => inp.focus(), 100); }
+function closeSheet() { sov.classList.remove('on'); inp.blur(); sh.style.transform = ''; mode = null; }
+
+window.addEventListener('DOMContentLoaded', init);
+
+if ('serviceWorker' in navigator && window.isSecureContext && location.protocol !== 'file:') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js').catch(() => {});
+  });
+}
+</script>
+</body>
+</html>

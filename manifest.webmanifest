@@ -1,0 +1,28 @@
+{
+  "name": "マインドマップ",
+  "short_name": "マップ",
+  "description": "スマートフォンでも使いやすい軽量マインドマップ作成ツール",
+  "id": "./index.html",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ECEEF6",
+  "theme_color": "#2D3561",
+  "orientation": "any",
+  "lang": "ja",
+  "categories": ["productivity", "utilities"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
