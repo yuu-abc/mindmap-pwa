@@ -1,0 +1,2 @@
+# mindmap-pwa
+シンプルなマインドマップのapp
